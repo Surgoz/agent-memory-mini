@@ -251,6 +251,7 @@ python -m agent_memory stats
 # Limit the counts to the last 30 days (notes per day covers that window;
 # the store file size is always the whole file)
 python -m agent_memory stats --days 30
+python -m agent_memory stats --days 30 --top 5
 python -m agent_memory stats --json   # one line, for scripts
 # An empty store prints zeros (oldest/newest are null) and exits with code 0
 
@@ -551,6 +552,13 @@ The default output is indented JSON like `recall`, and `--json` prints the same 
 **Summary.** Counts by tag, by session and by UTC day for the last N days (default 7), plus the 5 newest notes. It never invents content. With `--format markdown` the same counts print as Markdown headings and bullet lists instead of JSON.
 
 **Stats.** `stats` reports how the whole store is growing: total notes, distinct sessions and tags, decision notes (notes carrying a `policy_key`), the oldest and newest note timestamps, and the store file size in bytes, plus counts by session, by tag and by UTC day. It always covers the whole store, so a config file session does not narrow it. `--days N` limits every count to notes timestamped in the last N days, with the same inclusive lower bound as `list --days` (future-dated notes count, a note whose timestamp does not parse is left out of the window), and `notes_per_day` then covers that window; the store file size is still the whole file. The default output is indented JSON and `--json` prints the same data on one line. An empty store prints zeros with `oldest` and `newest` as null and exits with code 0; a non-positive `--days` fails with a clear error and exit code 2.
+
+Use `stats --top N` to show the N most frequent sessions and the N most frequent tags.
+Ties are ordered by name. The limit applies after `--days` and leaves totals and daily counts
+unchanged. With `--top`, the result also includes an `other` object. For example,
+`"other": {"by_session": 4, "by_tag": 7}` means the omitted sessions account for four notes
+and the omitted tags occur seven times. A note can have several tags. Keeping these counts
+separate lets you use `other` as a regular tag or session name. N must be a positive integer.
 
 **Compact.** `compact --before DATE` summarises notes dated strictly before the date (a note dated on the date itself is kept) into one extractive summary note per session, or per tag with `--group-by tag`. Each summary note lists the note texts it covers and records their ids in its text and in a `compacted_from` field, and it carries the `compacted` tag. The originals are copied to an archive file next to the store (`memory.archive.jsonl` for the default store) and stay in the live store unless `--delete-originals` is passed, so nothing is lost either way. `--dry-run` prints what would be compacted and changes nothing: alongside the per-group breakdown, the JSON report carries a flat `would_archive_count` and `would_archive_ids` for every original that would be archived, plus `would_delete_originals`, `would_delete_originals_count` and `would_delete_originals_ids` previewing the removal when `--delete-originals` is also passed (all empty or false without it, and when nothing matches). A note in several tag groups is still counted once in these flat lists, and `archived` stays 0 because nothing was written.
 

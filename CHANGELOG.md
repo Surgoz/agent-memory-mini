@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Limit the session and tag breakdowns with `stats --top N`. The new `other` object reports the omitted counts when the limit is used. Totals and daily counts stay unchanged (#262).
+
 ## [0.7.0] - 2026-12-20
 
 ### Added
