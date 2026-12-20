@@ -51,6 +51,85 @@ def empty_store_dir(tmp_path, request):
     return tmp_path
 
 
+def test_cli_recall_format_markdown(tmp_path):
+    first = json.loads(
+        _run(
+            tmp_path,
+            "remember",
+            "login rate limit",
+            "--session",
+            "auth",
+            "--tags",
+            "bug,auth",
+            "--date",
+            "2026-12-10",
+        ).stdout
+    )
+    second = json.loads(
+        _run(
+            tmp_path,
+            "remember",
+            "login cookie",
+            "--session",
+            "web",
+            "--tags",
+            "auth",
+            "--date",
+            "2026-12-11",
+        ).stdout
+    )
+    _run(tmp_path, "remember", "unrelated note", "--tags", "docs")
+    result = _run(
+        tmp_path, "recall", "login", "--format", "markdown", "--limit", "1", "--sort", "recency"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        f"## Note {second['id']}\n\n"
+        f"- Timestamp: {second['timestamp']}\n"
+        "- Session: web\n"
+        "- Tags: auth\n\n"
+        "login cookie\n\n"
+    )
+    all_matches = _run(tmp_path, "recall", "login", "--format", "markdown")
+    assert all_matches.returncode == 0, all_matches.stderr
+    assert all_matches.stdout.count("## Note ") == 2
+    assert first["id"] in all_matches.stdout and "unrelated note" not in all_matches.stdout
+    filtered = _run(
+        tmp_path, "recall", "login", "--format", "markdown", "--session", "auth", "--tag", "bug"
+    )
+    assert filtered.returncode == 0, filtered.stderr
+    assert filtered.stdout.count("## Note ") == 1 and first["id"] in filtered.stdout
+
+
+def test_cli_recall_markdown_out_and_empty(tmp_path, empty_store_dir):
+    note = json.loads(_run(tmp_path, "remember", "login check", "--session", "auth").stdout)
+    out = tmp_path / "nested" / "recall.md"
+    result = _run(tmp_path, "recall", "login", "--format", "markdown", "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    assert out.read_text(encoding="utf-8") == result.stdout
+    assert f"## Note {note['id']}" in result.stdout
+    empty = _run(empty_store_dir, "recall", "nothing", "--format", "markdown")
+    assert empty.returncode == 0, empty.stderr
+    assert empty.stdout == "No matching notes.\n"
+
+
+def test_cli_recall_format_errors_and_json_unchanged(tmp_path):
+    note = _run(tmp_path, "remember", "login check", "--tags", "auth")
+    assert note.returncode == 0, note.stderr
+    record = json.loads(note.stdout)
+    default = _run(tmp_path, "recall", "login")
+    assert default.returncode == 0 and json.loads(default.stdout) == [record]
+    as_json = _run(tmp_path, "recall", "login", "--format", "json")
+    assert as_json.returncode == 0 and as_json.stdout == default.stdout
+    one_line = _run(tmp_path, "recall", "login", "--json")
+    assert one_line.returncode == 0 and one_line.stdout.count("\n") == 1
+    conflict = _run(tmp_path, "recall", "login", "--format", "markdown", "--json")
+    assert conflict.returncode == 2
+    assert "cannot be combined" in conflict.stderr and conflict.stdout == ""
+    invalid = _run(tmp_path, "recall", "login", "--format", "xml")
+    assert invalid.returncode == 2 and "invalid choice" in invalid.stderr
+
+
 @pytest.mark.parametrize("args", [("recall", "x"), ("list",)], ids=["recall", "list"])
 def test_cli_empty_store_returns_no_records(empty_store_dir, args):
     r = _run(empty_store_dir, *args)
@@ -1310,6 +1389,45 @@ def test_cli_list_limit_negative_fails(tmp_path):
     r = _run(tmp_path, "list", "--limit", "-1")
     assert r.returncode == 2
     assert "--limit must be a positive integer" in r.stderr
+
+
+def test_cli_list_offset_pages_through_notes(tmp_path):
+    now = datetime.now(timezone.utc)
+    rows = [
+        ("oldest", 5, ["bug"]),
+        ("older", 4, ["bug"]),
+        ("middle", 3, ["docs"]),
+        ("newer", 2, ["bug"]),
+        ("newest", 1, ["bug"]),
+    ]
+    notes = [
+        {"text": text, "timestamp": (now - timedelta(days=age)).isoformat(), "tags": tags}
+        for text, age, tags in rows
+    ]
+    (tmp_path / "memory.jsonl").write_text(
+        "".join(json.dumps(note) + "\n" for note in notes), encoding="utf-8"
+    )
+    for args, expected in [
+        (["--limit", "2"], ["newest", "newer"]),
+        (["--limit", "2", "--offset", "2"], ["middle", "older"]),
+        (["--limit", "2", "--offset", "4"], ["oldest"]),
+        (["--offset", "0"], ["newest", "newer", "middle", "older", "oldest"]),
+        (["--limit", "2", "--offset", "2", "--reverse"], ["older", "middle"]),
+        (["--tag", "bug", "--limit", "2", "--offset", "2"], ["older", "oldest"]),
+        (["--tags", "bug", "--limit", "1", "--offset", "1"], ["newer"]),
+        (["--days", "3", "--limit", "1", "--offset", "1"], ["newer"]),
+        (["--limit", "2", "--offset", "5"], []),
+        (["--limit", "2", "--offset", "99", "--json"], []),
+    ]:
+        result = _run(tmp_path, "list", *args)
+        assert result.returncode == 0, result.stderr
+        assert [note["text"] for note in json.loads(result.stdout)] == expected
+
+
+def test_cli_list_offset_negative_fails(tmp_path):
+    r = _run(tmp_path, "list", "--offset", "-1")
+    assert r.returncode == 2
+    assert "--offset must be a non-negative integer" in r.stderr
 
 
 @pytest.mark.parametrize("days", ["0", "-1"])
