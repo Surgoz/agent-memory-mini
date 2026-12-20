@@ -5,6 +5,7 @@ Returns counts by tag, session, and UTC day, total notes, and the newest notes.
 
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from itertools import islice
 
 
 def _record_timestamp(record: dict) -> datetime:
@@ -207,6 +208,7 @@ def store_stats(
     days: int | None = None,
     store_size_bytes: int = 0,
     now: datetime | None = None,
+    top: int | None = None,
 ) -> dict:
     """Store-wide insights for `agent-memory stats`.
 
@@ -218,7 +220,8 @@ def store_stats(
     size of the whole store file and is never narrowed by *days*.
     Decision notes are those carrying a non-empty `policy_key`. The
     oldest and newest values are UTC ISO timestamps, or None when no
-    counted note has a parseable timestamp.
+    counted note has a parseable timestamp. *top* limits only the ranked
+    breakdowns. The omitted counts are summed separately under `other`.
     """
     if days is None:
         counted = list(records)
@@ -240,7 +243,7 @@ def store_stats(
     )
     by_tag = dict(sorted(count_tags(counted).items(), key=lambda item: (-item[1], item[0])))
     stamps = [stamp for record in counted if (stamp := _stats_timestamp(record)) is not None]
-    return {
+    result = {
         "days": days,
         "total_notes": len(counted),
         "sessions": len(by_session),
@@ -257,6 +260,15 @@ def store_stats(
         "by_tag": by_tag,
         "notes_per_day": dict(sorted(Counter(_utc_day(stamp) for stamp in stamps).items())),
     }
+    if top is not None:
+        # Keep the remainder separate: "other" is a valid tag or session name.
+        other = {}
+        for key, counts in (("by_session", by_session), ("by_tag", by_tag)):
+            entries = iter(counts.items())
+            result[key] = dict(islice(entries, min(top, len(counts))))
+            other[key] = sum(count for _, count in entries)
+        result["other"] = other
+    return result
 
 
 def summarise(records: list, days: int = 7, top: int | None = None) -> dict:

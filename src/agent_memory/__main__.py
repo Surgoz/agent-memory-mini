@@ -831,13 +831,18 @@ def cmd_stats(args) -> int:
     if args.days is not None and args.days < 1:
         print("error: --days must be a positive integer", file=sys.stderr)
         return 2
+    if args.top is not None and args.top < 1:
+        print("error: --top must be a positive integer", file=sys.stderr)
+        return 2
     store_path = _store_path(args)
     records = store_mod.load_all(store_path, passphrase=_passphrase_for(store_path))
     try:
         store_size = store_path.stat().st_size
     except OSError:
         store_size = 0
-    result = summary_mod.store_stats(records, days=args.days, store_size_bytes=store_size)
+    result = summary_mod.store_stats(
+        records, days=args.days, store_size_bytes=store_size, top=args.top
+    )
     _print_json(result, single_line=args.json)
     return 0
 
@@ -2522,6 +2527,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Only count notes timestamped in the last N days, including future dates, "
         "and show notes per day in that window.",
+    )
+    p.add_argument(
+        "--top",
+        type=int,
+        metavar="N",
+        help="Show the N largest sessions and tags and sum omitted counts under 'other'.",
     )
     p.add_argument("--json", action="store_true", help="Print the JSON result on one line.")
     p.set_defaults(func=cmd_stats)
